@@ -1,0 +1,22 @@
+# ===================================================================
+# LIBRERIE PYTHON NECESSARIE
+# Trading Analyzer - Alpha Vantage API
+# ===================================================================
+
+# API e richieste HTTP
+requests>=2.31.0
+
+# Gestione dati e analisi
+pandas>=2.2.0
+numpy>=1.24.0
+
+# Generazione file Excel
+openpyxl>=3.1.2
+
+# ===================================================================
+# INSTALLAZIONE:
+# Apri il terminale nella cartella di questo file ed esegui:
+#
+#   pip install -r requirements.txt
+#
+# ===================================================================

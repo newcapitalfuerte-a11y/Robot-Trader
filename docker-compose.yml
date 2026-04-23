@@ -1,0 +1,150 @@
+version: '3.8'
+
+services:
+  # =========================================================================
+  # FASTAPI BACKEND
+  # =========================================================================
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: robot-trader-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - DEBUG=True
+      - DATABASE_URL=postgresql://robot_trader:password@postgres:5432/robot_trader
+      - REDIS_URL=redis://redis:6379/0
+      - SUPABASE_URL=${SUPABASE_URL:-http://localhost:54321}
+      - SUPABASE_KEY=${SUPABASE_KEY:-your-key}
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./backend:/app/backend
+    command: uvicorn backend.api.main:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - robot-trader-network
+    restart: unless-stopped
+
+  # =========================================================================
+  # POSTGRESQL DATABASE
+  # =========================================================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: robot-trader-postgres
+    environment:
+      - POSTGRES_USER=robot_trader
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=robot_trader
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - robot-trader-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U robot_trader"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =========================================================================
+  # REDIS CACHE & TASK QUEUE
+  # =========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: robot-trader-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - robot-trader-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =========================================================================
+  # CELERY WORKER (Task Queue)
+  # =========================================================================
+  celery:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: robot-trader-celery
+    environment:
+      - DATABASE_URL=postgresql://robot_trader:password@postgres:5432/robot_trader
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./backend:/app/backend
+    command: celery -A backend.api.tasks worker --loglevel=info
+    networks:
+      - robot-trader-network
+    restart: unless-stopped
+
+  # =========================================================================
+  # PGADMIN - PostgreSQL Web Interface (Optional)
+  # =========================================================================
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: robot-trader-pgadmin
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=admin@robot-trader.com
+      - PGADMIN_DEFAULT_PASSWORD=admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    networks:
+      - robot-trader-network
+    restart: unless-stopped
+
+  # =========================================================================
+  # REDIS COMMANDER - Redis Web Interface (Optional)
+  # =========================================================================
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: robot-trader-redis-commander
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    ports:
+      - "8081:8081"
+    depends_on:
+      - redis
+    networks:
+      - robot-trader-network
+    restart: unless-stopped
+
+# ============================================================================
+# VOLUMES
+# ============================================================================
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  pgadmin_data:
+    driver: local
+
+# ============================================================================
+# NETWORKS
+# ============================================================================
+networks:
+  robot-trader-network:
+    driver: bridge
